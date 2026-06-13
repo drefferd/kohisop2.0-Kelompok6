@@ -5,9 +5,9 @@ class Minuman extends Menu {
 
     @Override
     public double hitungPajak() {
-        if (this.harga < 50) {
-            return 0.0;
-        } else if (this.harga <= 55) {
+        if (harga < 50) {
+            return 0;
+        } else if (harga <= 55) {
             return 0.08;
         } else {
             return 0.11;

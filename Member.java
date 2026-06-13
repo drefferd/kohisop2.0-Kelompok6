@@ -13,9 +13,8 @@ public class Member {
     public String getNama() { return nama; }
     public int getPoin() { return poin; }
 
-    public void tambahPoin(int poinTambahan) { 
-        this.poin += poinTambahan; 
-    }
+    public void tambahPoin(int poinTambahan) { this.poin += poinTambahan; }
+    public void kurangiPoin(int poinDikurangi) { this.poin -= poinDikurangi; }
 
     public boolean mengandungHurufA() {
         return kodeMember.toUpperCase().contains("A");

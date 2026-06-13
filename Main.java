@@ -5,89 +5,289 @@ public class Main {
     static List<Minuman> menuMinuman = new ArrayList<>();
     static List<Makanan> menuMakanan = new ArrayList<>();
     static List<ItemPesanan> daftarPesanan = new ArrayList<>();
-    
+
     static DatabaseMember dbMember = new DatabaseMember();
+    static Queue<Pelanggan> antrianPelanggan = new LinkedList<>();
+    static PriorityQueue<ItemPesanan> antrianMakanan;
+    static Stack<ItemPesanan> antrianMinuman = new Stack<>();
 
     public static void main(String[] args) {
         initMenu();
+
+        antrianMakanan = new PriorityQueue<>((o1, o2) -> Integer.compare(o2.getMenu().getHarga(), o1.getMenu().getHarga()));
+
         System.out.println("=== SISTEM PEMESANAN KOHISOP ===");
         
-        System.out.print("\nApakah Anda sudah memiliki kode member? (Y/N): ");
+        for (int i = 1; i <= 3; i++) {
+            System.out.println("\n=================================");
+            System.out.println("MELAYANI PELANGGAN KE-" + i);
+            System.out.println("=================================");
+            
+            System.out.print("Masukkan Nama Pelanggan: ");
+            String namaPelanggan = input.nextLine().trim();
+            if (namaPelanggan.isEmpty()) namaPelanggan = "Pelanggan " + i;
+
+            Member memberAktif = prosesMembership(namaPelanggan);
+
+            daftarPesanan = new ArrayList<>();
+
+            ambilPesanan("Minuman", 5, 3, memberAktif);
+            ambilPesanan("Makanan", 5, 2, memberAktif);
+
+            if (!daftarPesanan.isEmpty()) {
+                tampilkanDetailAwal();
+            } else {
+                System.out.println("Pelanggan tidak memesan apapun. Lanjut ke pelanggan berikutnya.");
+                continue;
+            }
+
+            double subtotal = 0;
+            double totalPajak = 0;
+
+            for (ItemPesanan ip : daftarPesanan) {
+                subtotal += ip.getMenu().getHarga() * ip.getQty();
+                totalPajak += ip.hitungPajak();
+            }
+
+            double totalSetelahPajak = subtotal + totalPajak;
+
+            System.out.println("\n--- PEMBAYARAN ---");
+            System.out.println("Subtotal: Rp " + subtotal);
+            System.out.println("Total Pajak: Rp " + totalPajak);
+            System.out.println("Total Tagihan Anda: Rp " + totalSetelahPajak);
+
+            int poinSebelum = memberAktif.getPoin();
+            double potonganPoinIDR = 0;
+            int poinDigunakan = 0;
+
+            System.out.println("\nPilih Mata Uang:");
+            System.out.println("1. IDR");
+            System.out.println("2. USD");
+            System.out.println("3. JPY");
+            System.out.println("4. MYR");
+            System.out.println("5. EUR");
+            System.out.print("Masukkan pilihan Anda: ");
+            int pilihMU = inputIntAman("");
+
+            MataUang mu;
+            if (pilihMU == 2) mu = new USD();
+            else if (pilihMU == 3) mu = new JPY();
+            else if (pilihMU == 4) mu = new MYR();
+            else if (pilihMU == 5) mu = new EUR();
+            else mu = new IDR();
+
+            if (mu.getKodeMataUang().equals("IDR") && poinSebelum > 0) {
+                System.out.print("Anda memiliki " + poinSebelum + " poin. Gunakan poin sebagai pemotong? (Y/N): ");
+                String opsiPoin = input.nextLine().trim().toUpperCase();
+                if (opsiPoin.equals("Y")) {
+                    double nilaiPoinIDR = poinSebelum * 2.0;
+                    if (nilaiPoinIDR >= totalSetelahPajak) {
+                        potonganPoinIDR = totalSetelahPajak;
+                        poinDigunakan = (int) Math.ceil(totalSetelahPajak / 2.0);
+                    } else {
+                        potonganPoinIDR = nilaiPoinIDR;
+                        poinDigunakan = poinSebelum;
+                    }
+                    memberAktif.kurangiPoin(poinDigunakan);
+                    totalSetelahPajak -= potonganPoinIDR;
+                    System.out.println("Poin digunakan! Tagihan berkurang sebesar Rp " + potonganPoinIDR);
+                }
+            }
+
+            double totalDalamMU = mu.konversiDariIDR(totalSetelahPajak);
+
+            System.out.println("\n--- KONVERSI MATA UANG ---");
+            System.out.println("Mata Uang: " + mu.getNamaMataUang());
+            System.out.println(mu.getRateInfo());
+            System.out.printf("Total dalam %s: %.2f\n", mu.getKodeMataUang(), totalDalamMU);
+
+            System.out.println("\nPilih Channel Pembayaran:");
+            System.out.println("1. Tunai");
+            System.out.println("2. QRIS (Diskon 5%)");
+            System.out.println("3. eMoney (Diskon 7% + Admin Rp 20)");
+            System.out.print("Masukkan pilihan Anda (1/2/3): ");
+            int pilihan = inputIntAman("");
+            ChannelPembayaran channel = null;
+
+            if (pilihan == 1) {
+                channel = new Tunai();
+            } else if (pilihan == 2) {
+                channel = new QRIS();
+            } else if (pilihan == 3) {
+                channel = new EMoney();
+            }
+
+            if (channel != null) {
+                double tagihanAkhir = channel.hitungTotalAkhir(totalDalamMU);
+                System.out.printf("\nTotal akhir yang harus dibayar dalam %s: %.2f\n", mu.getKodeMataUang(), tagihanAkhir);
+
+                if (pilihan == 2 || pilihan == 3) {
+                    boolean lunas = false;
+                    while (!lunas) {
+                        System.out.print("Masukkan nominal saldo Anda (" + mu.getKodeMataUang() + "): ");
+                        double saldo = inputDoubleAman("");
+                        
+                        if (!channel.cekSaldo(saldo, tagihanAkhir)) {
+                            System.out.println("Maaf, saldo anda kurang!");
+                        } else {
+                            System.out.println("Pembayaran berhasil!");
+                            lunas = true;
+                        }
+                    }
+                } else {
+                    System.out.println("Pembayaran Tunai berhasil!");
+                }
+
+                prosesPoin(subtotal, memberAktif);
+
+                cetakKuitansi(mu, pilihan, totalDalamMU, tagihanAkhir, memberAktif, poinSebelum, potonganPoinIDR);
+
+                Pelanggan p = new Pelanggan(namaPelanggan, daftarPesanan, memberAktif);
+                antrianPelanggan.add(p);
+
+                for (ItemPesanan ip : daftarPesanan) {
+                    if (ip.getMenu() instanceof Makanan) {
+                        antrianMakanan.add(ip);
+                    } else if (ip.getMenu() instanceof Minuman) {
+                        antrianMinuman.push(ip);
+                    }
+                }
+
+            } else {
+                System.out.println("Pilihan channel pembayaran tidak valid.");
+            }
+        }
+
+        prosesPesananDapur();
+    }
+
+    static Member prosesMembership(String nama) {
+        System.out.print("Apakah Anda sudah memiliki kode member? (Y/N): ");
         String ans = input.nextLine().trim().toUpperCase();
-        Member memberAktif = null;
-        
         if (ans.equals("Y")) {
             System.out.print("Masukkan kode member Anda: ");
             String kode = input.nextLine().trim();
-            memberAktif = dbMember.cariMember(kode);
-            if (memberAktif != null) {
-                System.out.println("Member ditemukan! Selamat datang kembali, " + memberAktif.getNama());
+            Member m = dbMember.cariMember(kode);
+            if (m != null) {
+                System.out.println("Member ditemukan! Selamat datang kembali, " + m.getNama());
+                return m;
             } else {
-                System.out.println("Kode tidak ditemukan. Otomatis mendaftarkan sebagai member baru.");
+                System.out.println("Kode tidak ditemukan. Otomatis mendaftarkan member baru.");
             }
         }
-        
-        if (memberAktif == null) {
-            System.out.print("Masukkan Nama Anda untuk pendaftaran member: ");
-            String namaBaru = input.nextLine().trim();
-            if (namaBaru.isEmpty()) namaBaru = "Pelanggan Anonim";
-            
-            String kodeBaru = dbMember.buatKodeMember();
-            memberAktif = new Member(kodeBaru, namaBaru, 0);
-            dbMember.tambahMember(memberAktif);
-            System.out.println("Registrasi Member Sukses! Kode Member Baru Anda: " + kodeBaru);
+        String kodeBaru = dbMember.buatKodeMember();
+        Member memberBaru = new Member(kodeBaru, nama, 0);
+        dbMember.tambahMember(memberBaru);
+        System.out.println("Registrasi Member Sukses! Kode Member Anda: " + kodeBaru);
+        return memberBaru;
+    }
+
+    static void prosesPoin(double subtotalIDR, Member member) {
+        int poinBaru = (int) (subtotalIDR / 10);
+        if (member.mengandungHurufA()) {
+            poinBaru *= 2;
+            System.out.println("[BONUS MEMBER] Kode Member mengandung 'A'. Perolehan poin digandakan!");
         }
+        member.tambahPoin(poinBaru);
+    }
 
-        ambilPesanan("Minuman", 5, 3, memberAktif);
-        ambilPesanan("Makanan", 5, 2, memberAktif);
+    static void cetakKuitansi(MataUang mu, int pilihanChannel, double totalSetelahPajakMU, double totalAkhirMU, 
+                              Member member, int poinSebelum, double potonganPoinIDR) {
+        System.out.println("\n=======================================================");
+        System.out.println("                  KUITANSI PEMBAYARAN                  ");
+        System.out.println("=======================================================");
+        System.out.println("Nama Member   : " + member.getNama());
+        System.out.println("Kode Member   : " + member.getKodeMember());
 
-        if (!daftarPesanan.isEmpty()) {
-            tampilkanDetailAwal();
-        } else {
-            System.out.println("Tidak ada pesanan. Program selesai.");
-            return;
-        }
+        double subtotalKeseluruhan = 0;
 
-        double subtotal = 0;
-        double totalPajak = 0;
+        List<ItemPesanan> listMakanan = new ArrayList<>();
+        List<ItemPesanan> listMinuman = new ArrayList<>();
 
         for (ItemPesanan ip : daftarPesanan) {
-            subtotal += ip.hitungSubtotal();
-            totalPajak += ip.hitungPajak();
+            if (ip.getMenu() instanceof Makanan) listMakanan.add(ip);
+            if (ip.getMenu() instanceof Minuman) listMinuman.add(ip);
         }
 
-        double totalSetelahPajak = subtotal + totalPajak;
-
-        System.out.println("\n--- PEMBAYARAN ---");
-        System.out.println("Subtotal: Rp " + subtotal);
-        System.out.println("Total Pajak: Rp " + totalPajak);
-        System.out.println("Total Tagihan Anda: Rp " + totalSetelahPajak);
-
-        MataUang mu = new IDR();
-        ChannelPembayaran channel = new Tunai();
-        double tagihanAkhir = channel.hitungTotalAkhir(totalSetelahPajak);
-
-        System.out.println("\nPembayaran Tunai berhasil!");
-
-        int poinSebelum = memberAktif.getPoin();
-        int poinBaru = (int) (subtotal / 10);
-        if (memberAktif.mengandungHurufA()) {
-            poinBaru *= 2;
-            System.out.println("[BONUS FERDY] Kode Member mengandung 'A', perolehan poin digandakan!");
+        System.out.println("\n>>> KATEGORI MAKANAN:");
+        for (ItemPesanan ip : listMakanan) {
+            double sub = ip.getMenu().getHarga() * ip.getQty();
+            subtotalKeseluruhan += sub;
+            System.out.printf("- [%s] %-20s (Rp %d)\n", ip.getMenu().getKode(), ip.getMenu().getNama(), ip.getMenu().getHarga());
+            System.out.printf("   Qty: %d | Total: Rp %.2f | Pajak: Rp %.2f\n", ip.getQty(), sub, ip.hitungPajak());
         }
-        memberAktif.tambahPoin(poinBaru);
 
-        cetakKuitansi(mu, poinSebelum, memberAktif, subtotal, totalPajak, tagihanAkhir);
+        double subtotalMinuman = 0;
+        double pajakMinuman = 0;
+
+        System.out.println("\n>>> KATEGORI MINUMAN:");
+        for (ItemPesanan ip : listMinuman) {
+            double sub = ip.getMenu().getHarga() * ip.getQty();
+            double pjk = ip.hitungPajak();
+            subtotalMinuman += sub;
+            pajakMinuman += pjk;
+            subtotalKeseluruhan += sub;
+            
+            System.out.printf("- [%s] %-20s (Rp %d)\n", ip.getMenu().getKode(), ip.getMenu().getNama(), ip.getMenu().getHarga());
+            System.out.printf("   Qty: %d | Total: Rp %.2f | Pajak: Rp %.2f\n", ip.getQty(), sub, pjk);
+        }
+
+        System.out.println("-------------------------------------------------------");
+        System.out.printf("Total Minuman (Tanpa Pajak)           : Rp %.2f\n", subtotalMinuman);
+        System.out.printf("Total Minuman (Dengan Pajak)          : Rp %.2f\n", (subtotalMinuman + pajakMinuman));
+        if (potonganPoinIDR > 0) {
+            System.out.printf("Potongan Poin Member (IDR)            : Rp %.2f\n", potonganPoinIDR);
+        }
+        System.out.println("-------------------------------------------------------");
+
+        double diskonMU = 0;
+        double adminMU = 0;
+
+        if (pilihanChannel == 2) { 
+            diskonMU = totalSetelahPajakMU * 0.05;
+        } else if (pilihanChannel == 3) { 
+            diskonMU = totalSetelahPajakMU * 0.07;
+            adminMU = 20; 
+        }
+
+        double totalSebelumPajakDiskonAdminMU = mu.konversiDariIDR(subtotalKeseluruhan);
+        System.out.printf("Total Tagihan Awal (%s)             : %.2f (Sebelum Pajak & Diskon)\n", mu.getKodeMataUang(), totalSebelumPajakDiskonAdminMU);
+        
+        System.out.printf("Diskon Pembayaran (%s)              : %.2f\n", mu.getKodeMataUang(), diskonMU);
+        if (adminMU > 0) {
+            System.out.printf("Biaya Admin (%s)                    : %.2f\n", mu.getKodeMataUang(), adminMU);
+        }
+
+        System.out.println("POIN STATUS:");
+        System.out.println(" - Poin Sebelum Transaksi           : " + poinSebelum);
+        System.out.println(" - Poin Setelah Transaksi           : " + member.getPoin());
+
+        System.out.println("-------------------------------------------------------");
+        System.out.printf("TOTAL TAGIHAN AKHIR (%s)            : %.2f\n", mu.getKodeMataUang(), totalAkhirMU);
+        System.out.println("=======================================================");
+        System.out.println("        Terima kasih dan silakan datang kembali        ");
+        System.out.println("=======================================================");
+    }
+
+    static void tampilkanDetailAwal() {
+        System.out.println("\n--- DETAIL PESANAN ---");
+        System.out.printf("%-25s %-5s %-10s\n", "Nama", "Qty", "Harga");
+        
+        int tempTotal = 0;
+        for (ItemPesanan ip : daftarPesanan) {
+            int subtotal = ip.getMenu().getHarga() * ip.getQty();
+            System.out.printf("%-25s %-5d %-10d\n", 
+                ip.getMenu().getNama(), ip.getQty(), subtotal);
+            tempTotal += subtotal;
+        }
+        System.out.printf("Total Sementara (IDR): Rp %d.0\n", tempTotal);
     }
 
     static void ambilPesanan(String tipe, int limitJenis, int limitQty, Member member) {
         System.out.println("\n=== MENU " + tipe.toUpperCase() + " ===");
-        
         if (tipe.equals("Minuman")) {
-            Collections.sort(menuMinuman, (m1, m2) -> Integer.compare(m1.getHarga(), m2.getHarga()));
             for (Minuman m : menuMinuman) System.out.println(m.getKode() + " - " + m.getNama() + " (" + m.getHarga() + ")");
         } else {
-            Collections.sort(menuMakanan, (m1, m2) -> Integer.compare(m1.getHarga(), m2.getHarga()));
             for (Makanan m : menuMakanan) System.out.println(m.getKode() + " - " + m.getNama() + " (" + m.getHarga() + ")");
         }
 
@@ -97,7 +297,7 @@ public class Main {
             String k = input.nextLine().trim().toUpperCase();
             
             if (k.equals("CC")) { 
-                System.out.println("Pesanan dibatalkan. Program berhenti."); 
+                System.out.println("Batal."); 
                 System.exit(0); 
             }
             if (k.equals("0")) break;
@@ -113,17 +313,15 @@ public class Main {
                 int q = inputQty(limitQty);
                 if (q > 0) {
                     ItemPesanan ip = new ItemPesanan(dipilih, q);
-                    
                     if (member.mengandungHurufA()) {
                         ip.setBebasPajak(true);
                     }
-                    
                     daftarPesanan.add(ip);
                     count++;
                     tampilkanDetailAwal();
                 }
             } else {
-                System.out.println("Error: Kode salah / tidak valid!");
+                System.out.println("Kode salah!");
             }
         }
     }
@@ -151,61 +349,55 @@ public class Main {
         }
     }
 
-    static void tampilkanDetailAwal() {
-        System.out.println("\n--- DETAIL PESANAN ---");
-        System.out.printf("%-25s %-5s %-10s\n", "Nama", "Qty", "Harga");
+    static void prosesPesananDapur() {
+        System.out.println("\n=======================================================");
+        System.out.println("            PROSES PENYIAPAN PESANAN TIM DAPUR         ");
+        System.out.println("=======================================================");
         
-        int tempTotal = 0;
-        for (ItemPesanan ip : daftarPesanan) {
-            int subtotal = ip.getMenu().getHarga() * ip.getQty();
-            System.out.printf("%-25s %-5d %-10d\n", 
-                ip.getMenu().getNama(), ip.getQty(), subtotal);
-            tempTotal += subtotal;
+        System.out.println("\n>>> [DAPUR MAKANAN] - Berdasarkan Harga Tertinggi (PriorityQueue):");
+        if (antrianMakanan.isEmpty()) {
+            System.out.println("Tidak ada pesanan makanan.");
+        } else {
+            while (!antrianMakanan.isEmpty()) {
+                ItemPesanan makananDiproses = antrianMakanan.poll();
+                System.out.printf("Memproses Makanan: %-30s | Harga: Rp %d | Qty: %d\n", 
+                    makananDiproses.getMenu().getNama(), makananDiproses.getMenu().getHarga(), makananDiproses.getQty());
+            }
         }
-        System.out.printf("Total Sementara (IDR): Rp %d.0\n", tempTotal);
+
+        System.out.println("\n>>> [DAPUR MINUMAN] - Aturan Last-Ordered-First-Served (Stack):");
+        if (antrianMinuman.isEmpty()) {
+            System.out.println("Tidak ada pesanan minuman.");
+        } else {
+            while (!antrianMinuman.isEmpty()) {
+                ItemPesanan minumanDiproses = antrianMinuman.pop();
+                System.out.printf("Memproses Minuman: %-30s | Harga: Rp %d | Qty: %d\n", 
+                    minumanDiproses.getMenu().getNama(), minumanDiproses.getMenu().getHarga(), minumanDiproses.getQty());
+            }
+        }
+        System.out.println("\nSemua antrian dapur untuk 3 pelanggan selesai diproses!");
     }
 
-    static void cetakKuitansi(MataUang mu, int poinSebelum, Member member, double subtotalGlobal, double pajakGlobal, double totalAkhir) {
-        System.out.println("\n=======================================================");
-        System.out.println("                  KUITANSI PEMBAYARAN                  ");
-        System.out.println("=======================================================");
-        System.out.println("Nama Member : " + member.getNama());
-        System.out.println("Kode Member : " + member.getKodeMember());
-
-        List<ItemPesanan> listMakanan = new ArrayList<>();
-        List<ItemPesanan> listMinuman = new ArrayList<>();
-
-        for (ItemPesanan ip : daftarPesanan) {
-            if (ip.getMenu() instanceof Makanan) listMakanan.add(ip);
-            if (ip.getMenu() instanceof Minuman) listMinuman.add(ip);
+    static int inputIntAman(String pesan) {
+        while (true) {
+            try {
+                if(!pesan.isEmpty()) System.out.print(pesan);
+                return Integer.parseInt(input.nextLine().trim());
+            } catch (NumberFormatException e) {
+                System.out.println("Error: Masukkan angka pilihan yang valid!");
+            }
         }
+    }
 
-        System.out.println("\n>>> KATEGORI MAKANAN:");
-        for (ItemPesanan ip : listMakanan) {
-            double sub = ip.hitungSubtotal();
-            System.out.printf("- [%s] %-20s (Rp %d)\n", ip.getMenu().getKode(), ip.getMenu().getNama(), ip.getMenu().getHarga());
-            System.out.printf("  Qty: %d | Total: Rp %.2f | Pajak: Rp %.2f\n", ip.getQty(), sub, ip.hitungPajak());
+    static double inputDoubleAman(String pesan) {
+        while (true) {
+            try {
+                if(!pesan.isEmpty()) System.out.print(pesan);
+                return Double.parseDouble(input.nextLine().trim());
+            } catch (NumberFormatException e) {
+                System.out.println("Error: Masukkan nilai nominal angka/desimal yang valid!");
+            }
         }
-
-        System.out.println("\n>>> KATEGORI MINUMAN:");
-        for (ItemPesanan ip : listMinuman) {
-            double sub = ip.hitungSubtotal();
-            System.out.printf("- [%s] %-20s (Rp %d)\n", ip.getMenu().getKode(), ip.getMenu().getNama(), ip.getMenu().getHarga());
-            System.out.printf("  Qty: %d | Total: Rp %.2f | Pajak: Rp %.2f\n", ip.getQty(), sub, ip.hitungPajak());
-        }
-
-        System.out.println("-------------------------------------------------------");
-        System.out.printf("Total Tagihan Awal Belanja (IDR)       : Rp %.2f\n", subtotalGlobal);
-        System.out.printf("Total Pengenaan Pajak (IDR)            : Rp %.2f\n", pajakGlobal);
-        System.out.println("-------------------------------------------------------");
-        System.out.println("STATUS PEROLEHAN POIN MEMBER:");
-        System.out.println(" - Jumlah Poin Sebelum Transaksi       : " + poinSebelum);
-        System.out.println(" - Jumlah Poin Setelah Transaksi       : " + member.getPoin());
-        System.out.println("-------------------------------------------------------");
-        System.out.printf("TOTAL TAGIHAN AKHIR (%s)            : %.2f\n", mu.getKodeMataUang(), totalAkhir);
-        System.out.println("=======================================================");
-        System.out.println("        Terima kasih dan silakan datang kembali        ");
-        System.out.println("=======================================================");
     }
 
     static void initMenu() {

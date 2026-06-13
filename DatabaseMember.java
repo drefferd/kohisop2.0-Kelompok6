@@ -6,7 +6,7 @@ public class DatabaseMember {
     private List<Member> daftarMember;
 
     public DatabaseMember() {
-        this.daftarMember = new ArrayList<>();
+        daftarMember = new ArrayList<>();
     }
 
     public void tambahMember(Member member) {
@@ -27,7 +27,7 @@ public class DatabaseMember {
         StringBuilder sb = new StringBuilder();
         Random rnd = new Random();
         while (sb.length() < 6) { 
-            int index = rnd.nextInt(chars.length());
+            int index = (int) (rnd.nextFloat() * chars.length());
             sb.append(chars.charAt(index));
         }
         return sb.toString();

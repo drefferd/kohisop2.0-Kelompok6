@@ -1,4 +1,4 @@
-class IDR implements MataUang {
+public class IDR implements MataUang {
     @Override
     public String getKodeMataUang() { return "IDR"; }
     @Override
